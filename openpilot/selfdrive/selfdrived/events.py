@@ -67,6 +67,12 @@ class Events:
       bisect.insort(self.static_events, event_name)
     bisect.insort(self.events, event_name)
 
+  def has(self, event_name: int) -> bool:
+    return event_name in self.events
+
+  def remove(self, event_name: int) -> None:
+    self.events = [e for e in self.events if e != event_name]
+
   def clear(self) -> None:
     self.event_counters = {k: (v + 1 if k in self.events else 0) for k, v in self.event_counters.items()}
     self.events = self.static_events.copy()
@@ -1024,6 +1030,49 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.userBookmarkNotPaired: {
     ET.PERMANENT: NormalPermanentAlert("Bookmark Saved", "pair to connect\nto view", duration=1.5),
+  },
+
+  # MADS events
+  EventName.madsEnable: {
+    ET.ENABLE: EngagementAlert(AudibleAlert.engage),
+  },
+  EventName.madsDisable: {
+    ET.USER_DISABLE: EngagementAlert(AudibleAlert.disengage),
+  },
+  EventName.silentMadsEnable: {
+    ET.ENABLE: EmptyAlert,
+  },
+  EventName.silentMadsDisable: {
+    ET.USER_DISABLE: EmptyAlert,
+  },
+  EventName.manualLongitudinalRequired: {
+    ET.WARNING: Alert(
+      "MADS Active",
+      "Manual Gas & Brake",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.disengage, 1.5),
+  },
+  EventName.controlsMismatchLateral: {
+    ET.IMMEDIATE_DISABLE: ImmediateDisableAlert("MADS Controls Mismatch"),
+    ET.NO_ENTRY: NoEntryAlert("MADS Controls Mismatch"),
+  },
+  EventName.silentWrongGear: {
+    ET.NO_ENTRY: EmptyAlert,
+  },
+  EventName.silentReverseGear: {
+    ET.NO_ENTRY: EmptyAlert,
+  },
+  EventName.silentDoorOpen: {
+    ET.NO_ENTRY: EmptyAlert,
+  },
+  EventName.silentSeatbeltNotLatched: {
+    ET.NO_ENTRY: EmptyAlert,
+  },
+  EventName.silentBrakeHold: {
+    ET.NO_ENTRY: EmptyAlert,
+  },
+  EventName.silentParkBrake: {
+    ET.NO_ENTRY: EmptyAlert,
   },
 }
 

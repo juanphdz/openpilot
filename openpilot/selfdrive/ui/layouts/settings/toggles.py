@@ -15,6 +15,21 @@ DESCRIPTIONS = {
     "Use the openpilot system for adaptive cruise control and lane keep driver assistance. " +
     "Your attention is required at all times to use this feature."
   ),
+  "MadsEnabled": tr_noop(
+    "Enable Modular Assistive Driving System (MADS) for independent lateral steering control even when cruise control is disengaged."
+  ),
+  "MadsMainCruiseAllowed": tr_noop(
+    "Automatically engage MADS steering when ACC Main is turned on."
+  ),
+  "MadsUnifiedEngagement": tr_noop(
+    "Also engage MADS steering automatically whenever openpilot cruise control is engaged."
+  ),
+  "MadsBrakeMode": tr_noop(
+    "Steering behavior when pressing the brake pedal while MADS is active: Remain Active, Pause until brake released, or Disengage."
+  ),
+  "AutospeedEnabled": tr_noop(
+    "Use openpilot 1.0 Autospeed (end-to-end speed control for lights, curves, and traffic). Turn off to use pure radar ACC."
+  ),
   "DisengageOnAccelerator": tr_noop("When enabled, pressing the accelerator pedal will disengage openpilot."),
   "LongitudinalPersonality": tr_noop(
     "Standard is recommended. Aggressive follows closer, with firmer gas and braking. " +
@@ -44,6 +59,30 @@ class TogglesLayout(Widget):
         DESCRIPTIONS["OpenpilotEnabledToggle"],
         "chffr_wheel.png",
         True,
+      ),
+      "MadsEnabled": (
+        lambda: tr("Enable MADS (Independent Steering)"),
+        DESCRIPTIONS["MadsEnabled"],
+        "chffr_wheel.png",
+        True,
+      ),
+      "MadsMainCruiseAllowed": (
+        lambda: tr("MADS: Engage on ACC Main"),
+        DESCRIPTIONS["MadsMainCruiseAllowed"],
+        "chffr_wheel.png",
+        False,
+      ),
+      "MadsUnifiedEngagement": (
+        lambda: tr("MADS: Unified Engagement"),
+        DESCRIPTIONS["MadsUnifiedEngagement"],
+        "chffr_wheel.png",
+        False,
+      ),
+      "AutospeedEnabled": (
+        lambda: tr("Enable Autospeed (E2E Longitudinal)"),
+        DESCRIPTIONS["AutospeedEnabled"],
+        "speed_limit.png",
+        False,
       ),
       "DisengageOnAccelerator": (
         lambda: tr("Disengage on Accelerator Pedal"),
@@ -82,6 +121,16 @@ class TogglesLayout(Widget):
         False,
       ),
     }
+
+    self._mads_brake_mode_setting = multiple_button_item(
+      lambda: tr("MADS Brake Behavior"),
+      lambda: tr(DESCRIPTIONS["MadsBrakeMode"]),
+      buttons=[lambda: tr("Remain"), lambda: tr("Pause"), lambda: tr("Disengage")],
+      button_width=255,
+      callback=self._set_mads_brake_mode,
+      selected_index=int(self._params.get("MadsBrakeMode", return_default=True)),
+      icon="chffr_wheel.png",
+    )
 
     self._long_personality_setting = multiple_button_item(
       lambda: tr("Driving Personality"),
@@ -130,6 +179,10 @@ class TogglesLayout(Widget):
 
       self._toggles[param] = toggle
 
+      # insert MADS brake mode selector after MADS toggles
+      if param == "MadsUnifiedEngagement":
+        self._toggles["MadsBrakeMode"] = self._mads_brake_mode_setting
+
       # insert longitudinal personality after NDOG toggle
       if param == "DisengageOnAccelerator":
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
@@ -167,6 +220,7 @@ class TogglesLayout(Widget):
     for toggle_def in self._toggle_defs:
       if self._toggle_defs[toggle_def][3] and toggle_def not in self._locked_toggles:
         self._toggles[toggle_def].action_item.set_enabled(not ui_state.engaged)
+    self._mads_brake_mode_setting.action_item.set_enabled(not ui_state.engaged and self._params.get_bool("MadsEnabled"))
 
   def _render(self, rect):
     self._scroller.render(rect)
@@ -181,3 +235,7 @@ class TogglesLayout(Widget):
 
   def _set_longitudinal_personality(self, button_index: int):
     self._params.put("LongitudinalPersonality", button_index, block=True)
+
+  def _set_mads_brake_mode(self, button_index: int):
+    self._params.put("MadsBrakeMode", button_index, block=True)
+    self._params.put_bool("OnroadCycleRequested", True, block=True)

@@ -132,6 +132,20 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     bigModelLoading @100;
     bigModelFailed @102;
 
+    # MADS events
+    madsEnable @107;
+    madsDisable @108;
+    silentMadsEnable @109;
+    silentMadsDisable @110;
+    manualLongitudinalRequired @111;
+    controlsMismatchLateral @112;
+    silentWrongGear @113;
+    silentReverseGear @114;
+    silentDoorOpen @115;
+    silentSeatbeltNotLatched @116;
+    silentBrakeHold @117;
+    silentParkBrake @118;
+
     lowBatteryDEPRECATED @40;
     soundsUnavailableDEPRECATED @47;
     deviceFallingDEPRECATED @71;
@@ -570,7 +584,7 @@ struct PandaState @0xa7649e2575e4591e {
 
   # these fields are not used by openpilot, but they're
   # reserved for forks building alternate experiences.
-  controlsAllowedRESERVED1 @38 :Bool;
+  controlsAllowedLateral @38 :Bool;
   controlsAllowedRESERVED2 @39 :Bool;
 
   nmiReset @40 :Bool;
@@ -829,6 +843,19 @@ struct SelfdriveState {
 
   # configurable driving settings
   personality @11 :LongitudinalPersonality;
+
+  # MADS state (Toyota-focused independent lateral control)
+  madsEnabled @14 :Bool;
+  madsActive @15 :Bool;
+  madsState @16 :MadsState;
+
+  enum MadsState {
+    disabled @0;
+    enabled @1;
+    paused @2;
+    softDisabling @3;
+    overriding @4;
+  }
 
   enum AudibleAlert {
     none @0;

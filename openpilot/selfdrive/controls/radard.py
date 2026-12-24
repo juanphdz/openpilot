@@ -98,7 +98,8 @@ class Track:
   def potential_low_speed_lead(self, v_ego: float):
     # stop for stuff in front of you and low speed, even without model confirmation
     # Radar points closer than 0.75, are almost always glitches on toyota radars
-    return abs(self.yRel) < 1.0 and (v_ego < V_EGO_STATIONARY) and (0.75 < self.dRel < 25)
+    # Tightened lateral window from 1.0 to 0.7 so right-turning vehicles clear faster
+    return abs(self.yRel) < 0.7 and (v_ego < V_EGO_STATIONARY) and (0.75 < self.dRel < 25)
 
   def __str__(self):
     ret = f"x: {self.dRel:4.1f}  y: {self.yRel:4.1f}  v: {self.vRel:4.1f}  a: {self.aLeadK:4.1f}"
@@ -231,9 +232,11 @@ class RadarD:
     leads_v3 = sm['modelV2'].leadsV3
     if len(leads_v3) > 1:
       for i in range(2):
-        # Asymmetric filter on lead prob to keep lead when uncertain
+        # Asymmetric filter on lead prob to keep lead when uncertain, fast clear when vacated
         lead_prob = leads_v3[i].prob
-        if lead_prob > self.lead_prob_filters[i].x:
+        if lead_prob < 0.2:
+          self.lead_prob_filters[i].x = lead_prob
+        elif lead_prob > self.lead_prob_filters[i].x:
           self.lead_prob_filters[i].x = lead_prob
         else:
           self.lead_prob_filters[i].update(lead_prob)

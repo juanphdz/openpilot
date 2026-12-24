@@ -137,6 +137,10 @@ class UIState:
   def engaged(self) -> bool:
     return self.started and self.sm["selfdriveState"].enabled
 
+  @property
+  def mads_active(self) -> bool:
+    return self.started and self.sm["selfdriveState"].madsActive
+
   def is_onroad(self) -> bool:
     return self.started
 
