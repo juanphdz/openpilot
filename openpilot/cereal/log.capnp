@@ -145,6 +145,8 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     silentSeatbeltNotLatched @116;
     silentBrakeHold @117;
     silentParkBrake @118;
+    turningLeft @119;
+    turningRight @120;
 
     lowBatteryDEPRECATED @40;
     soundsUnavailableDEPRECATED @47;
@@ -1155,6 +1157,7 @@ struct ModelDataV2 {
     hardBrakePredicted @7 :Bool;
     laneChangeState @8 :LaneChangeState;
     laneChangeDirection @9 :LaneChangeDirection;
+    desire @10 :Desire;
 
 
     deprecated :group {

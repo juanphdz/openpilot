@@ -49,8 +49,14 @@ class TestCerealAndMadsLogic(unittest.TestCase):
       "silentSeatbeltNotLatched",
       "silentBrakeHold",
       "silentParkBrake",
+      "turningLeft",
+      "turningRight",
     ):
       self.assertIn(ev_name, self.log.OnroadEvent.EventName.schema.enumerants)
+
+    md = self.log.ModelDataV2.new_message()
+    md.meta.desire = self.log.Desire.turnLeft
+    self.assertEqual(md.meta.desire, self.log.Desire.turnLeft)
 
   def test_mads_controller_transitions(self):
     # Stub Cython-only IPC/hardware modules not built on macOS so we can test the real
@@ -199,6 +205,34 @@ class TestCerealAndMadsLogic(unittest.TestCase):
     mads.update(cs)
     self.assertFalse(mads.enabled)
     self.assertFalse(mads.active)
+
+  def test_lane_turn_desire(self):
+    import sys
+    from unittest.mock import MagicMock
+    for mod_name in ("openpilot.cereal.messaging", "openpilot.common.params"):
+      if mod_name not in sys.modules:
+        sys.modules[mod_name] = MagicMock()
+    sys.modules["openpilot.common.params"].Params.return_value.get_bool.return_value = True
+
+    from opendbc.car.structs import car
+    from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
+
+    dh = DesireHelper()
+    cs = car.CarState.new_message()
+    cs.vEgo = 5.0  # ~11 mph (< 20 mph)
+    cs.leftBlinker = True
+    dh.update(cs, lateral_active=True, lane_change_prob=0.0)
+    self.assertEqual(dh.desire, self.log.Desire.turnLeft)
+
+    cs.leftBlinker = False
+    cs.rightBlinker = True
+    dh.update(cs, lateral_active=True, lane_change_prob=0.0)
+    self.assertEqual(dh.desire, self.log.Desire.turnRight)
+
+    # Above 20 mph, turn desire must not trigger without lane change steering nudge
+    cs.vEgo = 15.0
+    dh.update(cs, lateral_active=True, lane_change_prob=0.0)
+    self.assertEqual(dh.desire, self.log.Desire.none)
 
 
 if __name__ == "__main__":

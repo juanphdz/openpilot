@@ -30,6 +30,9 @@ DESCRIPTIONS = {
   "AutospeedEnabled": tr_noop(
     "Use openpilot 1.0 Autospeed (end-to-end speed control for lights, curves, and traffic). Turn off to use pure radar ACC."
   ),
+  "LaneTurnDesire": tr_noop(
+    "Use the turn signal below 20 mph to request a left or right turn from the driving model."
+  ),
   "DisengageOnAccelerator": tr_noop("When enabled, pressing the accelerator pedal will disengage openpilot."),
   "LongitudinalPersonality": tr_noop(
     "Standard is recommended. Aggressive follows closer, with firmer gas and braking. " +
@@ -82,6 +85,12 @@ class TogglesLayout(Widget):
         lambda: tr("Enable Autospeed (E2E Longitudinal)"),
         DESCRIPTIONS["AutospeedEnabled"],
         "speed_limit.png",
+        False,
+      ),
+      "LaneTurnDesire": (
+        lambda: tr("Enable Turn Desire (Under 20 mph)"),
+        DESCRIPTIONS["LaneTurnDesire"],
+        "chffr_wheel.png",
         False,
       ),
       "DisengageOnAccelerator": (

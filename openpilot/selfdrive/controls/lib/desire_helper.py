@@ -1,5 +1,6 @@
 from openpilot.cereal import log
 from openpilot.common.constants import CV
+from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 
 LaneChangeState = log.LaneChangeState
@@ -18,6 +19,9 @@ class DesireHelper:
     self.prev_steering_pressed = False
     self.steering_pressed = False
     self.desire = log.Desire.none
+    self.params = Params()
+    self.lane_turn_desire = self.params.get_bool("LaneTurnDesire")
+    self._param_frame = 0
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -76,9 +80,18 @@ class DesireHelper:
 
     self.prev_one_blinker = one_blinker and lateral_active
 
+    self._param_frame += 1
+    if self._param_frame % 50 == 0:
+      self.lane_turn_desire = self.params.get_bool("LaneTurnDesire")
+
     self.desire = log.Desire.none
     if self.lane_change_state == LaneChangeState.laneChangeStarting:
       if self.lane_change_direction == LaneChangeDirection.left:
         self.desire = log.Desire.laneChangeLeft
       elif self.lane_change_direction == LaneChangeDirection.right:
         self.desire = log.Desire.laneChangeRight
+    elif lateral_active and self.lane_turn_desire and one_blinker and below_lane_change_speed:
+      if carstate.leftBlinker and not carstate.leftBlindspot:
+        self.desire = log.Desire.turnLeft
+      elif carstate.rightBlinker and not carstate.rightBlindspot:
+        self.desire = log.Desire.turnRight

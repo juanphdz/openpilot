@@ -1074,6 +1074,20 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   EventName.silentParkBrake: {
     ET.NO_ENTRY: EmptyAlert,
   },
+  EventName.turningLeft: {
+    ET.WARNING: Alert(
+      "Turning Left",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+  },
+  EventName.turningRight: {
+    ET.WARNING: Alert(
+      "Turning Right",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+  },
 }
 
 

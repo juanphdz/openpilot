@@ -41,6 +41,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"DriverLockoutCount", {CLEAR_ON_MANAGER_START | CLEAR_ON_IGNITION_ON, INT, "0"}},
     {"AlphaLongitudinalEnabled", {PERSISTENT | DEVELOPMENT_ONLY, BOOL}},
     {"AutospeedEnabled", {PERSISTENT, BOOL, "1"}},
+    {"LaneTurnDesire", {PERSISTENT, BOOL, "1"}},
     {"MadsEnabled", {PERSISTENT, BOOL, "1"}},
     {"MadsMainCruiseAllowed", {PERSISTENT, BOOL, "1"}},
     {"MadsBrakeMode", {PERSISTENT, INT, "0"}},
