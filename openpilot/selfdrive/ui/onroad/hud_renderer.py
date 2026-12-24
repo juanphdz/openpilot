@@ -1,5 +1,6 @@
 import raylib_nb as rl
 from dataclasses import dataclass
+from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
@@ -27,6 +28,7 @@ class FontSizes:
   speed_unit: int = 66
   max_speed: int = 40
   set_speed: int = 90
+  personality: int = 36
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,16 @@ class Colors:
   BORDER_TRANSLUCENT = rl.Color(255, 255, 255, 75)
   HEADER_GRADIENT_START = rl.Color(0, 0, 0, 114)
   HEADER_GRADIENT_END = rl.BLANK
+  PERSONALITY_AGGRESSIVE = rl.Color(255, 165, 80, 255)
+  PERSONALITY_STANDARD = rl.Color(128, 216, 166, 255)
+  PERSONALITY_RELAXED = rl.Color(130, 195, 255, 255)
+
+
+PERSONALITY_LABELS = {
+  int(log.LongitudinalPersonality.aggressive): ("Aggressive", Colors.PERSONALITY_AGGRESSIVE),
+  int(log.LongitudinalPersonality.standard): ("Standard", Colors.PERSONALITY_STANDARD),
+  int(log.LongitudinalPersonality.relaxed): ("Relaxed", Colors.PERSONALITY_RELAXED),
+}
 
 
 UI_CONFIG = UIConfig()
@@ -58,6 +70,7 @@ class HudRenderer(Widget):
     self.set_speed: float = SET_SPEED_NA
     self.speed: float = 0.0
     self.v_ego_cluster_seen: bool = False
+    self.personality: int = int(log.LongitudinalPersonality.standard)
 
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
     self._font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
@@ -87,6 +100,11 @@ class HudRenderer(Widget):
     speed_conversion = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
     self.speed = max(0.0, v_ego * speed_conversion)
 
+    if ui_state.received_since_started("selfdriveState"):
+      self.personality = sm['selfdriveState'].personality.raw
+    else:
+      self.personality = ui_state.personality
+
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
     # Draw the header background
@@ -103,6 +121,8 @@ class HudRenderer(Widget):
       self._draw_set_speed(rect)
 
     self._draw_current_speed(rect)
+    if ui_state.has_longitudinal_control:
+      self._draw_personality_pill(rect)
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
@@ -158,3 +178,27 @@ class HudRenderer(Widget):
     unit_text_size = measure_text_cached(self._font_medium, unit_text, FONT_SIZES.speed_unit)
     unit_pos = rl.Vector2(rect.x + rect.width / 2 - unit_text_size.x / 2, 290 - unit_text_size.y / 2)
     rl.draw_text_ex(self._font_medium, unit_text, unit_pos, FONT_SIZES.speed_unit, 0, COLORS.WHITE_TRANSLUCENT)
+
+  def _draw_personality_pill(self, rect: rl.Rectangle) -> None:
+    """Draw compact driving personality pill in the top-right corner."""
+    label, accent_color = PERSONALITY_LABELS.get(self.personality, ("Standard", COLORS.PERSONALITY_STANDARD))
+    text = tr(label)
+    text_size = measure_text_cached(self._font_semi_bold, text, FONT_SIZES.personality)
+
+    pad_x = 32
+    pill_w = max(180, int(text_size.x) + pad_x * 2)
+    pill_h = 72
+    x = rect.x + rect.width - pill_w - 60
+    y = rect.y + 45
+
+    pill_rect = rl.Rectangle(x, y, pill_w, pill_h)
+    rl.draw_rectangle_rounded(pill_rect, 0.5, 10, COLORS.BLACK_TRANSLUCENT)
+    rl.draw_rectangle_rounded_lines_ex(pill_rect, 0.5, 10, 4, COLORS.BORDER_TRANSLUCENT)
+    rl.draw_text_ex(
+      self._font_semi_bold,
+      text,
+      rl.Vector2(x + (pill_w - text_size.x) / 2, y + (pill_h - text_size.y) / 2),
+      FONT_SIZES.personality,
+      0,
+      accent_color,
+    )
