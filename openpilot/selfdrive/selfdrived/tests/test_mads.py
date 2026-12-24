@@ -51,12 +51,17 @@ class TestCerealAndMadsLogic(unittest.TestCase):
       "silentParkBrake",
       "turningLeft",
       "turningRight",
+      "redLightHold",
     ):
       self.assertIn(ev_name, self.log.OnroadEvent.EventName.schema.enumerants)
 
     md = self.log.ModelDataV2.new_message()
     md.meta.desire = self.log.Desire.turnLeft
     self.assertEqual(md.meta.desire, self.log.Desire.turnLeft)
+
+    lp = self.log.LongitudinalPlan.new_message()
+    lp.redLightHold = True
+    self.assertTrue(lp.redLightHold)
 
   def test_mads_controller_transitions(self):
     # Stub Cython-only IPC/hardware modules not built on macOS so we can test the real
@@ -233,6 +238,65 @@ class TestCerealAndMadsLogic(unittest.TestCase):
     cs.vEgo = 15.0
     dh.update(cs, lateral_active=True, lane_change_prob=0.0)
     self.assertEqual(dh.desire, self.log.Desire.none)
+
+  def test_red_light_hold_logic(self):
+    import sys
+    from unittest.mock import MagicMock
+    for mod_name in (
+      "openpilot.cereal.messaging",
+      "openpilot.common.params",
+      "openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc",
+    ):
+      if mod_name not in sys.modules:
+        sys.modules[mod_name] = MagicMock()
+    sys.modules["openpilot.common.params"].Params.return_value.get_bool.return_value = True
+
+    from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
+
+    lp = LongitudinalPlanner(SimpleNamespace(longitudinalActuatorDelay=0.05, openpilotLongitudinalControl=True))
+    lp.autospeed_enabled = True
+    lp.hold_at_red_light_enabled = True
+
+    def make_sm(enabled=True, standstill=True, gas=False):
+      return {
+        "selfdriveState": SimpleNamespace(enabled=enabled),
+        "carState": SimpleNamespace(standstill=standstill, gasPressed=gas),
+      }
+
+    no_lead = SimpleNamespace(present=False, dRel=0.0, vLead=0.0, vRel=0.0)
+    far_lead = SimpleNamespace(present=True, dRel=30.0, vLead=0.0, vRel=0.0)  # car across intersection
+    close_stopped_lead = SimpleNamespace(present=True, dRel=6.0, vLead=0.0, vRel=0.0)
+    close_moving_lead = SimpleNamespace(present=True, dRel=7.0, vLead=1.5, vRel=1.5)
+
+    # 1. Stopped first in line (even with car 30m across intersection) -> latches hold
+    lp._update_red_light_hold(make_sm(standstill=True), 0.0, far_lead, output_should_stop_e2e=True)
+    self.assertTrue(lp.red_light_hold)
+
+    # 2. Model hallucinates green (output_should_stop_e2e=False) -> STILL held!
+    lp._update_red_light_hold(make_sm(standstill=True), 0.0, no_lead, output_should_stop_e2e=False)
+    self.assertTrue(lp.red_light_hold)
+
+    # 3. Driver taps gas -> immediately clears hold and does NOT re-latch on lift-off at 0.1 m/s
+    lp._update_red_light_hold(make_sm(standstill=True, gas=True), 0.0, no_lead, output_should_stop_e2e=True)
+    self.assertFalse(lp.red_light_hold)
+    lp._update_red_light_hold(make_sm(standstill=True, gas=False), 0.1, no_lead, output_should_stop_e2e=True)
+    self.assertFalse(lp.red_light_hold)
+
+    # 4. Once rolling > 1.5 m/s, latches reset; stopping behind a close lead does NOT hold
+    lp._update_red_light_hold(make_sm(standstill=False), 5.0, close_stopped_lead, output_should_stop_e2e=False)
+    lp._update_red_light_hold(make_sm(standstill=True), 0.0, close_stopped_lead, output_should_stop_e2e=True)
+    self.assertFalse(lp.red_light_hold)
+    # Lead pulls away -> stays unheld (auto-follows!)
+    lp._update_red_light_hold(make_sm(standstill=True), 0.0, close_moving_lead, output_should_stop_e2e=True)
+    self.assertFalse(lp.red_light_hold)
+
+    # 5. Toggle OFF clears hold immediately
+    lp.stopped_behind_lead = False
+    lp._update_red_light_hold(make_sm(standstill=True), 0.0, no_lead, output_should_stop_e2e=True)
+    self.assertTrue(lp.red_light_hold)
+    lp.hold_at_red_light_enabled = False
+    lp._update_red_light_hold(make_sm(standstill=True), 0.0, no_lead, output_should_stop_e2e=True)
+    self.assertFalse(lp.red_light_hold)
 
 
 if __name__ == "__main__":

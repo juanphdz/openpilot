@@ -1088,6 +1088,13 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
   },
+  EventName.redLightHold: {
+    ET.WARNING: Alert(
+      "Stopped at Light",
+      "Press Gas to Go",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+  },
 }
 
 

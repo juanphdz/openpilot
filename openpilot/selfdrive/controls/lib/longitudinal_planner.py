@@ -22,6 +22,8 @@ J_CRUISE_BP = [0., 10.0, 25., 40.]
 A_CRUISE_MIN = -0.5
 A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
+RED_LIGHT_HOLD_LEAD_DIST = 15.0   # m; cars farther than this (e.g. across intersection) don't count as a lead ahead
+RED_LIGHT_HOLD_CLEAR_SPEED = 1.5  # m/s (~3.4 mph); clears gas-release & lead-stop latches once rolling
 
 
 def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN):
@@ -42,6 +44,10 @@ class LongitudinalPlanner:
     self.curve_speed = CurveSpeed(dt)
     self.params = Params()
     self.autospeed_enabled = self.params.get_bool("AutospeedEnabled")
+    self.hold_at_red_light_enabled = self.params.get_bool("HoldAtRedLight")
+    self.red_light_hold = False
+    self.hold_cleared_by_gas = False
+    self.stopped_behind_lead = False
     self._param_frame = 0
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
@@ -52,6 +58,33 @@ class LongitudinalPlanner:
     self.v_desired_trajectory = np.zeros(CONTROL_N)
     self.a_desired_trajectory = np.zeros(CONTROL_N)
     self.j_desired_trajectory = np.zeros(CONTROL_N)
+
+  def _update_red_light_hold(self, sm, v_ego: float, lead_one, output_should_stop_e2e: bool) -> None:
+    if not self.hold_at_red_light_enabled or not self.autospeed_enabled or not sm['selfdriveState'].enabled:
+      self.red_light_hold = False
+      self.hold_cleared_by_gas = False
+      self.stopped_behind_lead = False
+      return
+
+    has_close_lead = bool(lead_one.present and lead_one.dRel < RED_LIGHT_HOLD_LEAD_DIST)
+    stopped = bool(sm['carState'].standstill or v_ego < 0.3)
+
+    if v_ego > RED_LIGHT_HOLD_CLEAR_SPEED:
+      self.hold_cleared_by_gas = False
+      self.stopped_behind_lead = False
+
+    if sm['carState'].gasPressed:
+      self.red_light_hold = False
+      self.hold_cleared_by_gas = True
+      return
+
+    if stopped:
+      if has_close_lead:
+        self.stopped_behind_lead = True
+        if lead_one.vLead > 0.5 or lead_one.vRel > 0.2:
+          self.red_light_hold = False
+      elif output_should_stop_e2e and not self.stopped_behind_lead and not self.hold_cleared_by_gas:
+        self.red_light_hold = True
 
   def update(self, sm):
     v_ego = sm['carState'].vEgo
@@ -118,6 +151,7 @@ class LongitudinalPlanner:
     self._param_frame += 1
     if self._param_frame % 20 == 0:
       self.autospeed_enabled = self.params.get_bool("AutospeedEnabled")
+      self.hold_at_red_light_enabled = self.params.get_bool("HoldAtRedLight")
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
 
@@ -129,6 +163,9 @@ class LongitudinalPlanner:
       output_a_target_e2e = max(output_a_target_e2e, output_a_target_mpc)
       output_should_stop_e2e = False
 
+    # Hold at red lights when stopped first in line (no close lead) until driver taps gas
+    self._update_red_light_hold(sm, v_ego, lead_one, output_should_stop_e2e)
+
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop)]
     if self.autospeed_enabled:
@@ -136,6 +173,9 @@ class LongitudinalPlanner:
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
+    if self.red_light_hold:
+      self.output_should_stop = True
+      output_a_target = min(output_a_target, 0.0)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
@@ -161,5 +201,6 @@ class LongitudinalPlanner:
     longitudinalPlan.aTarget = float(self.output_a_target)
     longitudinalPlan.shouldStop = bool(self.output_should_stop)
     longitudinalPlan.allowBrake = True
+    longitudinalPlan.redLightHold = bool(self.red_light_hold)
 
     pm.send('longitudinalPlan', plan_send)

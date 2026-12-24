@@ -30,6 +30,9 @@ DESCRIPTIONS = {
   "AutospeedEnabled": tr_noop(
     "Use openpilot 1.0 Autospeed (end-to-end speed control for lights, curves, and traffic). Turn off to use pure radar ACC."
   ),
+  "HoldAtRedLight": tr_noop(
+    "When stopped first in line at a red light (no lead car ahead), stay stopped until you tap the gas pedal. Still resumes automatically behind a lead car."
+  ),
   "LaneTurnDesire": tr_noop(
     "Use the turn signal below 20 mph to request a left or right turn from the driving model."
   ),
@@ -84,6 +87,12 @@ class TogglesLayout(Widget):
       "AutospeedEnabled": (
         lambda: tr("Enable Autospeed (E2E Longitudinal)"),
         DESCRIPTIONS["AutospeedEnabled"],
+        "speed_limit.png",
+        False,
+      ),
+      "HoldAtRedLight": (
+        lambda: tr("Hold at Red Lights (Press Gas to Go)"),
+        DESCRIPTIONS["HoldAtRedLight"],
         "speed_limit.png",
         False,
       ),

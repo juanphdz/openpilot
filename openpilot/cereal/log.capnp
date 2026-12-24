@@ -147,6 +147,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     silentParkBrake @118;
     turningLeft @119;
     turningRight @120;
+    redLightHold @121;
 
     lowBatteryDEPRECATED @40;
     soundsUnavailableDEPRECATED @47;
@@ -1277,6 +1278,7 @@ struct LongitudinalPlan @0xe00b5b3eba12876c {
   shouldStop @37: Bool;
   allowThrottle @38: Bool;
   allowBrake @39: Bool;
+  redLightHold @41 :Bool;
 
 
   solverExecutionTime @35 :Float32;
