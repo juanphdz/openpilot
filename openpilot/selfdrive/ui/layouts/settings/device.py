@@ -24,6 +24,7 @@ DESCRIPTIONS = {
   'cabin_camera': tr_noop("Preview the cabin camera to ensure that driver monitoring has good visibility. (vehicle must be off)"),
   'reset_calibration': tr_noop("openpilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."),
   'review_guide': tr_noop("Review the rules, features, and limitations of openpilot"),
+  'offroad_mode': tr_noop("Force openpilot to stay offroad while the car ignition is ON (useful for downloading updates while parked). Automatically clears on reboot."),
 }
 
 
@@ -50,6 +51,13 @@ class DeviceLayout(Widget):
                                         callback=self._reset_calibration_prompt)
     self._reset_calib_btn.set_description_opened_callback(self._update_calib_description)
 
+    self._offroad_mode_btn = button_item(
+      lambda: tr("Offroad Mode"),
+      lambda: tr("EXIT") if ui_state.offroad_mode else tr("ENABLE"),
+      lambda: tr(DESCRIPTIONS['offroad_mode']),
+      callback=self._offroad_mode_prompt,
+    )
+
     self._power_off_btn = dual_button_item(lambda: tr("Reboot"), lambda: tr("Power Off"),
                                            left_callback=self._reboot_prompt, right_callback=self._power_off_prompt)
 
@@ -57,6 +65,7 @@ class DeviceLayout(Widget):
       text_item(lambda: tr("Dongle ID"), self._params.get("DongleId") or (lambda: tr("N/A"))),
       text_item(lambda: tr("Serial"), self._params.get("HardwareSerial") or (lambda: tr("N/A"))),
       self._pair_device_btn,
+      self._offroad_mode_btn,
       button_item(lambda: tr("Cabin Camera"), lambda: tr("PREVIEW"), lambda: tr(DESCRIPTIONS['cabin_camera']),
                   callback=lambda: gui_app.push_widget(CabinCameraDialog()), enabled=ui_state.is_offroad),
       self._reset_calib_btn,
@@ -158,6 +167,24 @@ class DeviceLayout(Widget):
                "Resetting calibration will restart openpilot if the car is powered on.")
 
     self._reset_calib_btn.set_description(desc)
+
+  def _offroad_mode_prompt(self):
+    if ui_state.engaged or ui_state.mads_active:
+      gui_app.push_widget(alert_dialog(tr("Disengage to Change Offroad Mode")))
+      return
+
+    currently_offroad_mode = ui_state.offroad_mode
+    prompt = tr("Exit Offroad Mode and allow openpilot to go onroad?") if currently_offroad_mode else \
+             tr("Enable Offroad Mode? openpilot will stay offroad until you exit or reboot.")
+    confirm_label = tr("Exit") if currently_offroad_mode else tr("Enable")
+
+    def set_offroad_mode(result: DialogResult):
+      if result == DialogResult.CONFIRM and not (ui_state.engaged or ui_state.mads_active):
+        new_state = not currently_offroad_mode
+        self._params.put_bool("OffroadMode", new_state, block=True)
+        ui_state.offroad_mode = new_state
+
+    gui_app.push_widget(ConfirmDialog(prompt, confirm_label, callback=set_offroad_mode))
 
   def _reboot_prompt(self):
     if ui_state.engaged:

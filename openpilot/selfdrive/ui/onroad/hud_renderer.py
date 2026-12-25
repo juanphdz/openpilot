@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
+from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -75,6 +76,7 @@ class HudRenderer(Widget):
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
     self._font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
     self._font_medium: rl.Font = gui_app.font(FontWeight.MEDIUM)
+    self._torque_bar = TorqueBar(scale=3.0)
 
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
@@ -123,6 +125,8 @@ class HudRenderer(Widget):
     self._draw_current_speed(rect)
     if ui_state.has_longitudinal_control:
       self._draw_personality_pill(rect)
+    if ui_state.torque_bar:
+      self._torque_bar.render(rect)
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""

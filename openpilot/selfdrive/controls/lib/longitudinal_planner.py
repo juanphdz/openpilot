@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import numpy as np
 
+from openpilot.cereal import log
 import openpilot.cereal.messaging as messaging
 from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 from openpilot.common.constants import CV
@@ -17,8 +18,8 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 
-J_CRUISE_VALS = [2.5, 1.6, 0.9, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
+A_CRUISE_MAX_BP = [0., 9.0, 18.0, 25.0, 40.0]
 A_CRUISE_MIN = -0.5
 A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
@@ -26,9 +27,33 @@ RED_LIGHT_HOLD_LEAD_DIST = 15.0   # m; cars farther than this (e.g. across inter
 RED_LIGHT_HOLD_CLEAR_SPEED = 1.5  # m/s (~3.4 mph); clears gas-release & lead-stop latches once rolling
 
 
-def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN):
-  target_accel = np.clip(v_cruise - v_ego, a_min, ACCEL_MAX)
-  j_cruise = np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS)
+def get_cruise_jerk_vals(personality=log.LongitudinalPersonality.standard):
+  if personality == log.LongitudinalPersonality.relaxed:
+    return [1.3, 0.95, 0.65, 0.45]
+  elif personality == log.LongitudinalPersonality.standard:
+    return [1.8, 1.25, 0.8, 0.55]
+  elif personality == log.LongitudinalPersonality.aggressive:
+    return [2.5, 1.6, 0.9, 0.6]
+  else:
+    raise NotImplementedError("Longitudinal personality not supported")
+
+
+def get_cruise_max_accel_vals(personality=log.LongitudinalPersonality.standard):
+  if personality == log.LongitudinalPersonality.relaxed:
+    return [1.4, 1.2, 0.9, 0.7, 0.55]
+  elif personality == log.LongitudinalPersonality.standard:
+    return [1.8, 1.6, 1.2, 0.9, 0.7]
+  elif personality == log.LongitudinalPersonality.aggressive:
+    return [ACCEL_MAX, ACCEL_MAX, ACCEL_MAX, ACCEL_MAX, ACCEL_MAX]
+  else:
+    raise NotImplementedError("Longitudinal personality not supported")
+
+
+def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN,
+                     personality=log.LongitudinalPersonality.standard):
+  a_cruise_max = float(np.interp(v_ego, A_CRUISE_MAX_BP, get_cruise_max_accel_vals(personality)))
+  target_accel = np.clip(v_cruise - v_ego, a_min, a_cruise_max)
+  j_cruise = np.interp(v_ego, J_CRUISE_BP, get_cruise_jerk_vals(personality))
   target_accel = float(np.clip(target_accel, min(a_cruise_prev, a_target_prev) - j_cruise * dt, a_cruise_prev + j_cruise * dt))
 
   return target_accel
@@ -141,11 +166,13 @@ class LongitudinalPlanner:
     output_a_target_mpc = get_accel_from_plan(self.v_desired_trajectory, self.a_desired_trajectory, CONTROL_N_T_IDX,
                                               action_t=action_t)
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
-    curve_offset = self.curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll)
-    output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + curve_offset
+    curve_a_limit = self.curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll, v_ego=v_ego, a_prev=a_prev)
+    curve_offset = min(curve_a_limit - 0.1, 0.0) if self.curve_speed.active else 0.0
+    output_a_target_e2e = sm['modelV2'].action.desiredAcceleration
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
 
-    self.a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, self.output_a_target, self.dt, a_cruise_min)
+    self.a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, self.output_a_target, self.dt, a_cruise_min,
+                                     personality=personality)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     self._param_frame += 1
@@ -170,6 +197,8 @@ class LongitudinalPlanner:
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop)]
     if self.autospeed_enabled:
       candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e))
+    if self.curve_speed.active:
+      candidates.append((curve_a_limit, LongitudinalPlanSource.cruise, False))
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)

@@ -9,6 +9,8 @@ LaneChangeDirection = log.LaneChangeDirection
 LANE_CHANGE_SPEED_MIN = 20 * CV.MPH_TO_MS
 LANE_CHANGE_TIME_MAX = 10.
 LANE_CHANGE_START_TIME = 0.5
+TURN_LAUNCH_REPULSE_STOP_TIME = 2.0  # s stopped with blinker before refreshing turn desire pulse on launch
+TURN_STANDSTILL_SPEED = 0.3          # m/s
 
 class DesireHelper:
   def __init__(self):
@@ -22,6 +24,7 @@ class DesireHelper:
     self.params = Params()
     self.lane_turn_desire = self.params.get_bool("LaneTurnDesire")
     self._param_frame = 0
+    self._turn_stopped_time = 0.0
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -86,12 +89,31 @@ class DesireHelper:
 
     self.desire = log.Desire.none
     if self.lane_change_state == LaneChangeState.laneChangeStarting:
+      self._turn_stopped_time = 0.0
       if self.lane_change_direction == LaneChangeDirection.left:
         self.desire = log.Desire.laneChangeLeft
       elif self.lane_change_direction == LaneChangeDirection.right:
         self.desire = log.Desire.laneChangeRight
-    elif lateral_active and self.lane_turn_desire and one_blinker and below_lane_change_speed:
+    elif self.lane_turn_desire and one_blinker and below_lane_change_speed:
+      turn_desire = log.Desire.none
       if carstate.leftBlinker and not carstate.leftBlindspot:
-        self.desire = log.Desire.turnLeft
+        turn_desire = log.Desire.turnLeft
       elif carstate.rightBlinker and not carstate.rightBlindspot:
-        self.desire = log.Desire.turnRight
+        turn_desire = log.Desire.turnRight
+
+      # modeld triggers desires on a 1-frame rising edge; if we waited at a red light/stop sign
+      # with the blinker held, drop to none for 1 frame on launch so the next frame refreshes the pulse.
+      if turn_desire != log.Desire.none:
+        if v_ego <= TURN_STANDSTILL_SPEED:
+          self._turn_stopped_time += DT_MDL
+          self.desire = turn_desire
+        elif self._turn_stopped_time >= TURN_LAUNCH_REPULSE_STOP_TIME:
+          self._turn_stopped_time = 0.0
+          self.desire = log.Desire.none
+        else:
+          self._turn_stopped_time = 0.0
+          self.desire = turn_desire
+      else:
+        self._turn_stopped_time = 0.0
+    else:
+      self._turn_stopped_time = 0.0

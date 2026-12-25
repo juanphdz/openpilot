@@ -66,7 +66,7 @@ def get_jerk_factor(personality=log.LongitudinalPersonality.standard):
   if personality==log.LongitudinalPersonality.relaxed:
     return 1.2
   elif personality==log.LongitudinalPersonality.standard:
-    return 0.9
+    return 1.05
   elif personality==log.LongitudinalPersonality.aggressive:
     return 0.9
   else:

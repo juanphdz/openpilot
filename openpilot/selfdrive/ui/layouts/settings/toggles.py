@@ -36,10 +36,13 @@ DESCRIPTIONS = {
   "LaneTurnDesire": tr_noop(
     "Use the turn signal below 20 mph to request a left or right turn from the driving model."
   ),
+  "TorqueBar": tr_noop(
+    "Display the steering torque arc at the bottom of the driving screen when steering control is active."
+  ),
   "DisengageOnAccelerator": tr_noop("When enabled, pressing the accelerator pedal will disengage openpilot."),
   "LongitudinalPersonality": tr_noop(
-    "Standard is recommended. Aggressive follows closer, with firmer gas and braking. " +
-    "Relaxed follows at the same distance as Standard, with gentler acceleration. " +
+    "Standard is balanced for everyday driving. Aggressive uses snappier acceleration. " +
+    "Relaxed follows farther back with gentler acceleration. " +
     "On supported cars, you can cycle through these personalities with your steering wheel distance button."
   ),
   "IsLdwEnabled": tr_noop(
@@ -99,6 +102,12 @@ class TogglesLayout(Widget):
       "LaneTurnDesire": (
         lambda: tr("Enable Turn Desire (Under 20 mph)"),
         DESCRIPTIONS["LaneTurnDesire"],
+        "chffr_wheel.png",
+        False,
+      ),
+      "TorqueBar": (
+        lambda: tr("Steering Arc"),
+        DESCRIPTIONS["TorqueBar"],
         "chffr_wheel.png",
         False,
       ),

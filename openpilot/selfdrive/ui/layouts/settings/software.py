@@ -6,7 +6,7 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr, trn
 from openpilot.system.ui.widgets import Widget, DialogResult
-from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
+from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog, alert_dialog
 from openpilot.system.ui.widgets.list_view import button_item, text_item, ListItem
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
@@ -52,7 +52,13 @@ class SoftwareLayout(Widget):
   def __init__(self):
     super().__init__()
 
-    self._onroad_label = ListItem(lambda: tr("Updates are only downloaded while the car is off."), action_item=None)
+    self._onroad_label = ListItem(lambda: tr("Updates are only downloaded while the car is off or in Offroad Mode."), action_item=None)
+    self._offroad_mode_btn = button_item(
+      lambda: tr("Offroad Mode"),
+      lambda: tr("EXIT") if ui_state.offroad_mode else tr("ENABLE"),
+      lambda: tr("Force offroad while parked with ignition ON so you can download updates. Automatically clears on reboot."),
+      callback=self._on_toggle_offroad_mode,
+    )
     self._version_item = text_item(lambda: tr("Current Version"), ui_state.params.get("UpdaterCurrentDescription") or "")
     self._download_btn = button_item(lambda: tr("Download"), lambda: tr("CHECK"), callback=self._on_download_update)
 
@@ -72,6 +78,7 @@ class SoftwareLayout(Widget):
 
     self._scroller = Scroller([
       self._onroad_label,
+      self._offroad_mode_btn,
       self._version_item,
       self._download_btn,
       self._install_btn,
@@ -87,8 +94,9 @@ class SoftwareLayout(Widget):
     self._scroller.render(rect)
 
   def _update_state(self):
-    # Show/hide onroad warning
+    # Show/hide onroad warning and Offroad Mode shortcut
     self._onroad_label.set_visible(ui_state.is_onroad())
+    self._offroad_mode_btn.set_visible(ui_state.is_onroad() or ui_state.offroad_mode)
 
     # Update current version and release notes
     current_desc = ui_state.params.get("UpdaterCurrentDescription") or ""
@@ -150,6 +158,24 @@ class SoftwareLayout(Widget):
       self._install_btn.action_item.set_enabled(True)
     else:
       self._install_btn.set_visible(False)
+
+  def _on_toggle_offroad_mode(self):
+    if ui_state.engaged or ui_state.mads_active:
+      gui_app.push_widget(alert_dialog(tr("Disengage to Change Offroad Mode")))
+      return
+
+    currently_offroad_mode = ui_state.offroad_mode
+    prompt = tr("Exit Offroad Mode and allow openpilot to go onroad?") if currently_offroad_mode else \
+             tr("Enable Offroad Mode? openpilot will stay offroad until you exit or reboot.")
+    confirm_label = tr("Exit") if currently_offroad_mode else tr("Enable")
+
+    def set_offroad_mode(result: DialogResult):
+      if result == DialogResult.CONFIRM and not (ui_state.engaged or ui_state.mads_active):
+        new_state = not currently_offroad_mode
+        ui_state.params.put_bool("OffroadMode", new_state, block=True)
+        ui_state.offroad_mode = new_state
+
+    gui_app.push_widget(ConfirmDialog(prompt, confirm_label, callback=set_offroad_mode))
 
   def _on_download_update(self):
     # Check if we should start checking or start downloading

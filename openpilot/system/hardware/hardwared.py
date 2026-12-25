@@ -209,6 +209,7 @@ def hardware_thread(end_event, hw_queue) -> None:
     "ignition": False,
     "not_onroad_cycle": True,
     "device_temp_good": True,
+    "not_offroad_mode": True,
   }
   startup_conditions: dict[str, bool] = {}
   startup_conditions_prev: dict[str, bool] = {}
@@ -264,6 +265,9 @@ def hardware_thread(end_event, hw_queue) -> None:
       params.put_bool("OnroadCycleRequested", False, block=True)
       offroad_cycle_count = sm.frame
     onroad_conditions["not_onroad_cycle"] = (sm.frame - offroad_cycle_count) >= ONROAD_CYCLE_TIME * SERVICE_LIST['pandaStates'].frequency
+    offroad_mode = params.get_bool("OffroadMode")
+    onroad_conditions["not_offroad_mode"] = not offroad_mode
+    startup_conditions["not_offroad_mode"] = not offroad_mode
 
     if sm.updated['pandaStates'] and len(pandaStates) > 0:
 

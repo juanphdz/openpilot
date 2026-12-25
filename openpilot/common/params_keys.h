@@ -47,6 +47,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MadsMainCruiseAllowed", {PERSISTENT, BOOL, "1"}},
     {"MadsBrakeMode", {PERSISTENT, INT, "0"}},
     {"MadsUnifiedEngagement", {PERSISTENT, BOOL, "1"}},
+    {"OffroadMode", {CLEAR_ON_MANAGER_START, BOOL, "0"}},
+    {"TorqueBar", {PERSISTENT, BOOL, "1"}},
     {"FirmwareQueryDone", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
     {"ForcePowerDown", {PERSISTENT, BOOL}},
     {"GitBranch", {PERSISTENT, STRING}},
