@@ -347,5 +347,92 @@ class TestTurnDesireStandstillAndRepulse(unittest.TestCase):
     self.assertEqual(dh.desire, log.Desire.turnLeft)
 
 
+class TestStandstillAlerts(unittest.TestCase):
+  def _make_params(self, green=True, lead=True):
+    p = MagicMock()
+    p.get_bool.side_effect = lambda k: {"GreenLightAlert": green, "LeadDepartAlert": lead}[k]
+    return p
+
+  def _make_cs(self, v_ego=0.0, standstill=True, gas=False, gear=None):
+    from opendbc.car.structs import car
+    return SimpleNamespace(
+      vEgo=v_ego,
+      standstill=standstill,
+      gasPressed=gas,
+      gearShifter=car.CarState.GearShifter.drive if gear is None else gear,
+    )
+
+  def _make_model(self, max_x=5.0, should_stop=True):
+    return SimpleNamespace(
+      position=SimpleNamespace(x=[0.0, max_x]),
+      action=SimpleNamespace(shouldStop=should_stop),
+    )
+
+  def _make_radar(self, present=False, d_rel=0.0, v_lead=0.0):
+    return SimpleNamespace(leadOne=SimpleNamespace(present=present, dRel=d_rel, vLead=v_lead))
+
+  def test_green_light_chime_in_red_light_hold_and_disengaged(self):
+    from openpilot.selfdrive.selfdrived.standstill_alerts import StandstillAlerts
+    sa = StandstillAlerts(self._make_params(), dt=0.1)
+    cs = self._make_cs()
+    no_lead = self._make_radar(present=False)
+
+    # Stopped at red light with HoldAtRedLight active (enabled=True, red_light_hold=True)
+    red_model = self._make_model(max_x=5.0, should_stop=True)
+    for _ in range(25):  # 2.5 s stopped
+      self.assertEqual(sa.update(cs, red_model, no_lead, enabled=True, red_light_hold=True), [])
+
+    # Light turns green -> chimes ONCE after 0.35 s debounce
+    green_model = self._make_model(max_x=50.0, should_stop=False)
+    fired = []
+    for _ in range(10):
+      fired.extend(sa.update(cs, green_model, no_lead, enabled=True, red_light_hold=True))
+    self.assertEqual(fired, [log.OnroadEvent.EventName.greenLightAlert])
+
+  def test_no_false_green_light_chime_on_open_road_or_park(self):
+    from opendbc.car.structs import car
+    from openpilot.selfdrive.selfdrived.standstill_alerts import StandstillAlerts
+    sa = StandstillAlerts(self._make_params(), dt=0.1)
+    no_lead = self._make_radar(present=False)
+    open_model = self._make_model(max_x=80.0, should_stop=False)
+
+    # Stopped on an open road with no red light ever seen -> never arms or chimes
+    for _ in range(40):
+      self.assertEqual(sa.update(self._make_cs(), open_model, no_lead, enabled=False, red_light_hold=False), [])
+
+    # Stopped in Park at a red light that turns green -> never chimes
+    red_model = self._make_model(max_x=5.0, should_stop=True)
+    park_cs = self._make_cs(gear=car.CarState.GearShifter.park)
+    for _ in range(30):
+      self.assertEqual(sa.update(park_cs, red_model, no_lead, enabled=False, red_light_hold=False), [])
+    for _ in range(10):
+      self.assertEqual(sa.update(park_cs, open_model, no_lead, enabled=False, red_light_hold=False), [])
+
+  def test_lead_depart_chime_when_disengaged_and_not_when_engaged(self):
+    from openpilot.selfdrive.selfdrived.standstill_alerts import StandstillAlerts
+    sa = StandstillAlerts(self._make_params(), dt=0.1)
+    cs = self._make_cs()
+    red_model = self._make_model(max_x=5.0, should_stop=True)
+    stopped_lead = self._make_radar(present=True, d_rel=5.0, v_lead=0.0)
+
+    # Stopped behind a lead car for 3.5 s while disengaged (or MADS-only)
+    for _ in range(35):
+      self.assertEqual(sa.update(cs, red_model, stopped_lead, enabled=False, red_light_hold=False), [])
+
+    # Lead pulls away (> 1.2 m delta, > 0.5 m/s) -> chimes ONCE
+    moving_lead = self._make_radar(present=True, d_rel=7.5, v_lead=2.0)
+    fired = []
+    for _ in range(10):
+      fired.extend(sa.update(cs, red_model, moving_lead, enabled=False, red_light_hold=False))
+    self.assertEqual(fired, [log.OnroadEvent.EventName.leadDepartAlert])
+
+    # When ACC is enabled behind a lead, openpilot auto-follows so Lead Depart chime stays silent
+    sa2 = StandstillAlerts(self._make_params(), dt=0.1)
+    for _ in range(35):
+      self.assertEqual(sa2.update(cs, red_model, stopped_lead, enabled=True, red_light_hold=False), [])
+    for _ in range(10):
+      self.assertEqual(sa2.update(cs, red_model, moving_lead, enabled=True, red_light_hold=False), [])
+
+
 if __name__ == "__main__":
   unittest.main()

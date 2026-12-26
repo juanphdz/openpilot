@@ -52,6 +52,8 @@ class TestCerealAndMadsLogic(unittest.TestCase):
       "turningLeft",
       "turningRight",
       "redLightHold",
+      "greenLightAlert",
+      "leadDepartAlert",
     ):
       self.assertIn(ev_name, self.log.OnroadEvent.EventName.schema.enumerants)
 

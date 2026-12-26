@@ -21,6 +21,7 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.selfdrive.selfdrived.mads import MadsController
+from openpilot.selfdrive.selfdrived.standstill_alerts import StandstillAlerts
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 
@@ -134,6 +135,7 @@ class SelfdriveD:
     self.dm_uncertain_alerted = False
     self.state_machine = StateMachine()
     self.mads = MadsController(self)
+    self.standstill_alerts = StandstillAlerts(self.params)
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # Determine startup event
@@ -462,6 +464,11 @@ class SelfdriveD:
 
     if self.enabled and self.sm['longitudinalPlan'].redLightHold:
       self.events.add(EventName.redLightHold)
+
+    if not self.CP.notCar and self.sm.seen['modelV2'] and self.sm.seen['radarState']:
+      for ev in self.standstill_alerts.update(CS, self.sm['modelV2'], self.sm['radarState'],
+                                              self.enabled, bool(self.sm['longitudinalPlan'].redLightHold)):
+        self.events.add(ev)
 
     # GPS checks
     gps_ok = self.sm.recv_frame[self.gps_location_service] > 0 and (self.sm.frame - self.sm.recv_frame[self.gps_location_service]) * DT_CTRL < 2.0

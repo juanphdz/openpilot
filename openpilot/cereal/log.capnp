@@ -148,6 +148,8 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     turningLeft @119;
     turningRight @120;
     redLightHold @121;
+    greenLightAlert @122;
+    leadDepartAlert @123;
 
     lowBatteryDEPRECATED @40;
     soundsUnavailableDEPRECATED @47;

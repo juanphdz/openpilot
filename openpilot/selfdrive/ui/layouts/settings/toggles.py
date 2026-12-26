@@ -33,6 +33,12 @@ DESCRIPTIONS = {
   "HoldAtRedLight": tr_noop(
     "When stopped first in line at a red light (no lead car ahead), stay stopped until you tap the gas pedal. Still resumes automatically behind a lead car."
   ),
+  "GreenLightAlert": tr_noop(
+    "Play a chime and show an alert when a red light turns green while you are stopped first in line (works while holding at a light or with foot on brake)."
+  ),
+  "LeadDepartAlert": tr_noop(
+    "Play a chime and show an alert when the car ahead starts pulling away while you are stopped without cruise control."
+  ),
   "LaneTurnDesire": tr_noop(
     "Below 20 mph, use the turn signal to request a turn: gently nudge the steering wheel while rolling (prevents turning early in long turn lanes), or automatic when starting from a full stop."
   ),
@@ -96,6 +102,18 @@ class TogglesLayout(Widget):
       "HoldAtRedLight": (
         lambda: tr("Hold at Red Lights (Press Gas to Go)"),
         DESCRIPTIONS["HoldAtRedLight"],
+        "speed_limit.png",
+        False,
+      ),
+      "GreenLightAlert": (
+        lambda: tr("Green Light Chime"),
+        DESCRIPTIONS["GreenLightAlert"],
+        "speed_limit.png",
+        False,
+      ),
+      "LeadDepartAlert": (
+        lambda: tr("Lead Car Departing Chime"),
+        DESCRIPTIONS["LeadDepartAlert"],
         "speed_limit.png",
         False,
       ),

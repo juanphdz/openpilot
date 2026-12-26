@@ -1095,6 +1095,20 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       AlertStatus.normal, AlertSize.mid,
       Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
   },
+  EventName.greenLightAlert: {
+    ET.PERMANENT: Alert(
+      "Green Light",
+      "Press Gas to Go",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt, 2.),
+  },
+  EventName.leadDepartAlert: {
+    ET.PERMANENT: Alert(
+      "Lead Car Departed",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt, 2.),
+  },
 }
 
 
