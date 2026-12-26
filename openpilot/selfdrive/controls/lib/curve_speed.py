@@ -3,18 +3,22 @@ import numpy as np
 from opendbc.car.interfaces import ACCEL_MAX
 from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY
 
-# Tuned for 2020 Prius Prime TSS-P EPS ceiling (~1.60 m/s^2).
-# Target 1.45 m/s^2 keeps ~0.15 m/s^2 steering headroom before EPS torque saturation.
-MAX_LAT_ACCEL = 1.45
-MAX_CURVE_DECEL = -1.8     # m/s^2; maximum comfortable curve braking authority
-MAX_DECEL_JERK = 1.2       # m/s^3; responsive onset when a curve enters lookahead
-MAX_RELEASE_JERK = 0.8     # m/s^3; smooth release exiting a curve
-LOOKAHEAD_TIME = 9.5       # s; nearly full 10 s modelV2 horizon (was 6.0 s)
-CURVE_ENTRY_BUFFER_T = 1.5 # s; finish decelerating ~1.5 s before curve point
-MIN_CURVE_SPEED = 6.0      # m/s (~13.4 mph); skip low-speed city/parking maneuvers
-MIN_MODEL_SPEED = 3.0      # m/s; guard yaw_rate / v curvature calculation
-MIN_CURVATURE = 1e-4       # 1/m (R < 10 km)
-MAX_ROLL_ASSIST = 0.5      # m/s^2; clamp road-bank roll compensation against noise
+# Speed-aware lateral accel target:
+# - Flat lower-speed roads / ramps (<= 34 mph): 1.85 m/s^2
+# - Banked freeways (>= 67 mph): 2.20 m/s^2 (takes normal 70-75 mph freeway sweeps at speed,
+#   while still slowing early for tight interchanges and off-ramps)
+MAX_LAT_ACCEL_BP = [15.0, 30.0]
+MAX_LAT_ACCEL_VALS = [1.85, 2.20]
+MAX_CURVE_DECEL = -1.8      # m/s^2; maximum comfortable curve braking authority
+MAX_DECEL_JERK = 1.2        # m/s^3; responsive onset when a sharp curve enters lookahead
+MAX_RELEASE_JERK = 1.0      # m/s^3; clean release exiting a curve
+LOOKAHEAD_TIME = 8.0        # s; earlier than stock 6.0 s while avoiding noisy 9-10 s tail
+CURVE_ENTRY_BUFFER_T = 1.2  # s; finish decelerating ~1.2 s before curve point
+MIN_CURVE_SPEED = 8.0       # m/s (~18 mph); skip low-speed city/parking maneuvers
+MIN_MODEL_SPEED = 3.0       # m/s; guard yaw_rate / v curvature calculation
+MIN_CURVATURE = 2e-4        # 1/m (R < 5 km)
+MAX_ROLL_ASSIST = 0.5       # m/s^2; clamp road-bank roll compensation against noise
+MIN_HORIZON_POINTS = 3      # require 3 horizon samples to reject far-horizon blips
 
 
 class CurveSpeed:
@@ -33,8 +37,10 @@ class CurveSpeed:
 
     raw_target = None
     if v_ego >= MIN_CURVE_SPEED:
+      max_lat_accel = float(np.interp(v_ego, MAX_LAT_ACCEL_BP, MAX_LAT_ACCEL_VALS))
       g_roll = float(np.clip(ACCELERATION_DUE_TO_GRAVITY * roll, -MAX_ROLL_ASSIST, MAX_ROLL_ASSIST))
       req_accels = []
+      v_ego_sq = v_ego * v_ego
       for t, x, v, yaw_rate in zip(model.position.t, model.position.x, model.velocity.x, model.orientationRate.z, strict=False):
         if t > LOOKAHEAD_TIME:
           break
@@ -46,26 +52,20 @@ class CurveSpeed:
           continue
 
         # Net allowable lateral accel accounting for road banking (positive when banking helps the turn)
-        lat_avail = max(MAX_LAT_ACCEL + np.sign(curvature) * g_roll, 0.4)
+        lat_avail = max(max_lat_accel + np.sign(curvature) * g_roll, 0.5)
         v_safe_sq = lat_avail / abs_k
-        v_eval = max(v_ego, v)
 
-        if v_eval * v_eval > v_safe_sq:
+        if v_ego_sq > v_safe_sq:
           d_eff = max(x - v_ego * CURVE_ENTRY_BUFFER_T, 5.0)
-          a_req = (v_safe_sq - v_ego * v_ego) / (2.0 * d_eff)
-          req_accels.append(a_req)
-        elif x < v_ego * 3.0 and v_safe_sq <= (v_ego + 1.5) ** 2:
-          # Near/inside the curve and close to its speed ceiling: cap acceleration so we don't speed up into the apex
-          d_eff = max(x, 10.0)
-          a_req = (v_safe_sq - v_ego * v_ego) / (2.0 * d_eff)
+          a_req = (v_safe_sq - v_ego_sq) / (2.0 * d_eff)
           req_accels.append(a_req)
 
-      # Require at least 2 horizon points to reject single-point far-horizon noise spikes
-      if len(req_accels) >= 2:
+      # Require multiple horizon points to reject far-horizon curvature blips
+      if len(req_accels) >= MIN_HORIZON_POINTS:
         req_accels.sort()
-        second_worst = req_accels[1]
-        if second_worst < ACCEL_MAX:
-          raw_target = float(np.clip(second_worst, MAX_CURVE_DECEL, ACCEL_MAX))
+        robust_target = req_accels[MIN_HORIZON_POINTS - 1]
+        if robust_target < ACCEL_MAX:
+          raw_target = float(np.clip(robust_target, MAX_CURVE_DECEL, ACCEL_MAX))
 
     if raw_target is not None:
       if not self.active:

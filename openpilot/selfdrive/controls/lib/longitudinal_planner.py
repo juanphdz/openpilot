@@ -182,11 +182,17 @@ class LongitudinalPlanner:
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
 
-    # Moving-lead launch protection: when radar detects a departing lead and MPC wants to launch,
-    # never let E2E shouldStop or conservative E2E accel stall the car at a green light.
+    # Moving-lead launch protection: ONLY when stopped/creeping (< 10 mph) behind a close
+    # departing lead (pulling away, not a slow/stopping car ahead at a red light!).
     lead_one = sm['radarState'].leadOne
-    lead_moving = lead_one.present and (lead_one.vLead > 0.5 or lead_one.vRel > 0.2)
-    if lead_moving and output_a_target_mpc > 0.1:
+    lead_departing = (
+      v_ego < 4.5
+      and lead_one.present
+      and lead_one.dRel < 25.0
+      and lead_one.vLead > 0.5
+      and lead_one.vRel > 0.2
+    )
+    if lead_departing and output_a_target_mpc > 0.1:
       output_a_target_e2e = max(output_a_target_e2e, output_a_target_mpc)
       output_should_stop_e2e = False
 

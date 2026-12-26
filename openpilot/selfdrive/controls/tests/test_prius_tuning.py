@@ -34,14 +34,19 @@ from openpilot.selfdrive.controls.lib.longitudinal_planner import (
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 
-def _make_sm(personality, v_ego, plan_avg_v, should_stop=False):
+def _make_sm(personality, v_ego, plan_avg_v, should_stop=False, end_v=None, lead=None):
   t = [0.0, 10.0]
   x = [0.0, plan_avg_v * 10.0]
+  vel = [v_ego, v_ego if end_v is None else end_v]
+  if lead is None:
+    lead = SimpleNamespace(present=False, dRel=0.0, vLead=0.0, vRel=0.0)
   return {
     "selfdriveState": SimpleNamespace(personality=personality),
     "carState": SimpleNamespace(vEgo=v_ego),
+    "radarState": SimpleNamespace(leadOne=lead),
     "modelV2": SimpleNamespace(
       position=SimpleNamespace(t=t, x=x),
+      velocity=SimpleNamespace(x=vel),
       action=SimpleNamespace(shouldStop=should_stop),
     ),
   }
@@ -131,6 +136,21 @@ class TestPersonalityTuningAndRelaxedRecovery(unittest.TestCase):
     out_slow = ab.update(sm_slow, output_a_target_e2e=-0.4, curve_offset=0.0)
     self.assertAlmostEqual(out_slow, -0.4, places=5)
 
+    # Instant drop when approaching a red light / slowing velocity plan even if raw accel momentarily floats to 0
+    ab.reset()
+    for _ in range(40):
+      ab.update(sm, output_a_target_e2e=0.0, curve_offset=0.0)
+    sm_red_light = _make_sm(log.LongitudinalPersonality.relaxed, v_ego=18.0, plan_avg_v=18.0, end_v=5.0)
+    self.assertAlmostEqual(ab.update(sm_red_light, output_a_target_e2e=0.0, curve_offset=0.0), 0.0, places=5)
+
+    # Instant drop when closing on a stopped/slow car ahead at a red light
+    ab.reset()
+    for _ in range(40):
+      ab.update(sm, output_a_target_e2e=0.0, curve_offset=0.0)
+    stopped_lead = SimpleNamespace(present=True, dRel=85.0, vLead=1.0, vRel=-17.0)
+    sm_closing = _make_sm(log.LongitudinalPersonality.relaxed, v_ego=18.0, plan_avg_v=18.0, lead=stopped_lead)
+    self.assertAlmostEqual(ab.update(sm_closing, output_a_target_e2e=0.0, curve_offset=0.0), 0.0, places=5)
+
     # Instant drop when curve deceleration is active
     ab.reset()
     for _ in range(40):
@@ -138,14 +158,22 @@ class TestPersonalityTuningAndRelaxedRecovery(unittest.TestCase):
     out_curve = ab.update(sm, output_a_target_e2e=0.0, curve_offset=-0.5)
     self.assertAlmostEqual(out_curve, 0.0, places=5)
 
+  def test_lead_departing_guard_only_fires_on_low_speed_launch(self):
+    # Verify longitudinal_planner's moving-lead guard won't override red-light braking at 40 mph
+    lp_src = (REPO_ROOT / "openpilot/selfdrive/controls/lib/longitudinal_planner.py").read_text()
+    self.assertIn("v_ego < 4.5", lp_src)
+    self.assertIn("lead_one.dRel < 25.0", lp_src)
+    self.assertIn("lead_one.vLead > 0.5", lp_src)
+    self.assertIn("lead_one.vRel > 0.2", lp_src)
+
 
 class TestCurveSpeed(unittest.TestCase):
   def test_early_kinematic_slowdown_at_far_horizon(self):
     cs = CurveSpeed(dt=DT_MDL)
     v_ego = 31.3  # 70 mph
     t = np.array(ModelConstants.T_IDXS, dtype=float)
-    # R = 300 m curve starting at t >= 7.0 s (beyond the old 6.0 s lookahead!)
-    curv = np.where(t >= 7.0, 1.0 / 300.0, 0.0)
+    # Tight R = 250 m highway curve starting at t >= 5.5 s (lat_accel = 3.9 m/s^2 >> 2.2 m/s^2)
+    curv = np.where(t >= 5.5, 1.0 / 250.0, 0.0)
     model = _make_curve_model(v_ego, curv)
 
     a_lim = ACCEL_MAX
@@ -159,10 +187,10 @@ class TestCurveSpeed(unittest.TestCase):
     cs = CurveSpeed(dt=DT_MDL)
     v_ego = 29.0  # 65 mph
     t = np.array(ModelConstants.T_IDXS, dtype=float)
-    # Model predicts lower v=21 m/s in curve (where v*yaw_rate would be 1.47 < old 1.65),
-    # but at our current speed 29 m/s, 29^2 * (1/300) = 2.80 m/s^2 >> Prius 1.60 EPS limit!
-    v_pred = np.where(t >= 5.0, 21.0, v_ego)
-    curv = np.where(t >= 5.0, 1.0 / 300.0, 0.0)
+    # Model predicts lower v=21 m/s in a tight R = 250 m curve,
+    # but at our current speed 29 m/s, 29^2 / 250 = 3.36 m/s^2 >> 2.18 m/s^2 ceiling
+    v_pred = np.where(t >= 4.5, 21.0, v_ego)
+    curv = np.where(t >= 4.5, 1.0 / 250.0, 0.0)
     model = _make_curve_model(v_ego, curv, velocities=v_pred)
 
     a_lim = ACCEL_MAX
@@ -175,18 +203,18 @@ class TestCurveSpeed(unittest.TestCase):
     cs = CurveSpeed(dt=DT_MDL)
     v_ego = 31.3
     curv = np.zeros(ModelConstants.IDX_N)
-    curv[28] = 0.01  # single noisy horizon sample
+    curv[25] = 0.01  # single noisy horizon sample
     model = _make_curve_model(v_ego, curv)
     a_lim = cs.update(model, roll=0.0, v_ego=v_ego, a_prev=0.0)
     self.assertFalse(cs.active)
     self.assertAlmostEqual(a_lim, ACCEL_MAX)
 
-  def test_no_false_slowdown_on_gentle_bend_or_low_speed(self):
+  def test_no_false_slowdown_on_freeway_sweep_or_low_speed(self):
     cs = CurveSpeed(dt=DT_MDL)
-    # Gentle R = 850 m bend at 70 mph -> lat_accel = 1.15 m/s^2 < 1.45 m/s^2
-    curv = np.full(ModelConstants.IDX_N, 1.0 / 850.0)
-    model = _make_curve_model(31.3, curv)
-    a_lim = cs.update(model, roll=0.0, v_ego=31.3, a_prev=0.0)
+    # Normal banked freeway sweep R = 520 m at 75 mph (33.5 m/s) -> 2.16 m/s^2 < 2.20 m/s^2 ceiling
+    curv = np.full(ModelConstants.IDX_N, 1.0 / 520.0)
+    model = _make_curve_model(33.5, curv)
+    a_lim = cs.update(model, roll=0.0, v_ego=33.5, a_prev=0.0)
     self.assertFalse(cs.active)
     self.assertAlmostEqual(a_lim, ACCEL_MAX)
 

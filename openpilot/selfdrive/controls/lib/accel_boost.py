@@ -7,9 +7,10 @@ PLAN_GATE = [-0.5, 1.0]  # m/s the plan runs ahead of holding the current speed:
 # Clear-road cruise recovery gate: prevents E2E from stalling below set speed on open highway
 # (e.g. stuck at 60 mph after a slower lead moves away when max speed is 75 mph).
 # Drops immediately to 0 whenever the model plans to slow down, is braking, or a curve is ahead.
-CLEAR_ROAD_PLAN_GATE = [-0.5, 0.0]
-CLEAR_ROAD_BRAKE_GATE = [-0.15, -0.02]
-CLEAR_ROAD_MIN_SPEED = 8.0  # m/s (~18 mph)
+CLEAR_ROAD_PLAN_GATE = [-0.35, 0.0]
+CLEAR_ROAD_BRAKE_GATE = [-0.10, -0.01]
+CLEAR_ROAD_MIN_SPEED = 15.0  # m/s (~34 mph); highway/fast-arterial cruise recovery only
+CLEAR_ROAD_LEAD_DIST = 60.0  # m; don't push gas while approaching a detected lead car
 
 
 def get_accel_boost(personality=log.LongitudinalPersonality.standard):
@@ -54,7 +55,22 @@ class AccelBoost:
 
     # Gentle open-road cruise recovery floor so neutral E2E cruising (~0 m/s^2) never traps
     # the car below set speed (especially in Relaxed mode after a slower lead moves away).
-    if curve_clear and v_ego >= CLEAR_ROAD_MIN_SPEED and not sm['modelV2'].action.shouldStop:
+    # Disabled whenever a closing/close lead is ahead or the 10 s velocity plan slows down
+    # (e.g. approaching a red light or stopped traffic queue).
+    vel = sm['modelV2'].velocity.x
+    plan_slowing_ahead = len(vel) > 0 and min(vel) < v_ego - 0.5
+    lead_one = sm['radarState'].leadOne
+    closing_or_close_lead = bool(
+      lead_one.present
+      and (lead_one.dRel < CLEAR_ROAD_LEAD_DIST or lead_one.vRel < -1.0)
+    )
+    if (
+      curve_clear
+      and v_ego >= CLEAR_ROAD_MIN_SPEED
+      and not sm['modelV2'].action.shouldStop
+      and not plan_slowing_ahead
+      and not closing_or_close_lead
+    ):
       clear_gate = np.interp(self.plan_ahead_filter.x, CLEAR_ROAD_PLAN_GATE, [0.0, 1.0])
       brake_gate = np.interp(output_a_target_e2e, CLEAR_ROAD_BRAKE_GATE, [0.0, 1.0])
       floor_target = clear_road_floor * clear_gate * brake_gate
