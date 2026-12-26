@@ -8,9 +8,9 @@ CONTROL_N = 17
 MAX_CURVATURE = 0.2
 MIN_STABLE_DELAY = 0.3
 
-# EU guidelines
-MAX_LATERAL_JERK = 5.0  # m/s^3
-MAX_LATERAL_ACCEL_NO_ROLL = 3.0  # m/s^2
+# Raised slightly above stock EU guidelines (5.0 / 3.0) for snappier Prius turn-in
+MAX_LATERAL_JERK = 6.0  # m/s^3
+MAX_LATERAL_ACCEL_NO_ROLL = 3.5  # m/s^2
 
 
 def should_stop(v_ego: float, a_target: float) -> bool:
