@@ -34,7 +34,7 @@ DESCRIPTIONS = {
     "When stopped first in line at a red light (no lead car ahead), stay stopped until you tap the gas pedal. Still resumes automatically behind a lead car."
   ),
   "LaneTurnDesire": tr_noop(
-    "Use the turn signal below 20 mph to request a left or right turn from the driving model."
+    "Below 20 mph, use the turn signal to request a turn: gently nudge the steering wheel while rolling (prevents turning early in long turn lanes), or automatic when starting from a full stop."
   ),
   "TorqueBar": tr_noop(
     "Display the steering torque arc at the bottom of the driving screen when steering control is active."

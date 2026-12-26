@@ -226,16 +226,34 @@ class TestCerealAndMadsLogic(unittest.TestCase):
     cs = car.CarState.new_message()
     cs.vEgo = 5.0  # ~11 mph (< 20 mph)
     cs.leftBlinker = True
+    # Rolling in a turn lane without wheel nudge -> stays straight (does not dive early)
+    dh.update(cs, lateral_active=True, lane_change_prob=0.0)
+    self.assertEqual(dh.desire, self.log.Desire.none)
+
+    # Gentle left nudge confirms turnLeft and latches until blinker clears
+    cs.steeringPressed = True
+    cs.steeringTorque = 50.0
+    dh.update(cs, lateral_active=True, lane_change_prob=0.0)
+    self.assertEqual(dh.desire, self.log.Desire.turnLeft)
+    cs.steeringPressed = False
+    cs.steeringTorque = 0.0
     dh.update(cs, lateral_active=True, lane_change_prob=0.0)
     self.assertEqual(dh.desire, self.log.Desire.turnLeft)
 
+    # Switching to right blinker while rolling clears confirmation until nudged right
     cs.leftBlinker = False
     cs.rightBlinker = True
+    dh.update(cs, lateral_active=True, lane_change_prob=0.0)
+    self.assertEqual(dh.desire, self.log.Desire.none)
+    cs.steeringPressed = True
+    cs.steeringTorque = -50.0
     dh.update(cs, lateral_active=True, lane_change_prob=0.0)
     self.assertEqual(dh.desire, self.log.Desire.turnRight)
 
     # Above 20 mph, turn desire must not trigger without lane change steering nudge
     cs.vEgo = 15.0
+    cs.steeringPressed = False
+    cs.steeringTorque = 0.0
     dh.update(cs, lateral_active=True, lane_change_prob=0.0)
     self.assertEqual(dh.desire, self.log.Desire.none)
 

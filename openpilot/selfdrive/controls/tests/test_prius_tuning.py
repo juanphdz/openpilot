@@ -305,6 +305,47 @@ class TestTurnDesireStandstillAndRepulse(unittest.TestCase):
     dh.update(cs, lateral_active=True, lane_change_prob=0.0)
     self.assertEqual(dh.desire, log.Desire.turnLeft)
 
+    # Re-nudging left while already armed refreshes the rising-edge pulse on demand
+    cs.steeringPressed = True
+    cs.steeringTorque = 40.0
+    dh.update(cs, lateral_active=True, lane_change_prob=0.0)
+    self.assertEqual(dh.desire, log.Desire.none)
+    cs.steeringPressed = False
+    cs.steeringTorque = 0.0
+    dh.update(cs, lateral_active=True, lane_change_prob=0.0)
+    self.assertEqual(dh.desire, log.Desire.turnLeft)
+
+  def test_rolling_turn_lane_waits_for_directional_nudge(self):
+    from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
+
+    sys.modules["openpilot.common.params"].Params.return_value.get_bool.return_value = True
+    dh = DesireHelper()
+    dh.lane_turn_desire = True
+
+    cs = SimpleNamespace(
+      vEgo=7.0,  # ~15.7 mph rolling down a long left-turn lane
+      leftBlinker=True,
+      rightBlinker=False,
+      leftBlindspot=False,
+      rightBlindspot=False,
+      steeringPressed=False,
+      steeringTorque=0.0,
+    )
+    # Without nudge -> stays straight, does not dive into early driveways
+    dh.update(cs, lateral_active=True, lane_change_prob=0.0)
+    self.assertEqual(dh.desire, log.Desire.none)
+
+    # Opposite-direction torque does NOT arm left turn
+    cs.steeringPressed = True
+    cs.steeringTorque = -50.0
+    dh.update(cs, lateral_active=True, lane_change_prob=0.0)
+    self.assertEqual(dh.desire, log.Desire.none)
+
+    # Matching left nudge arms turnLeft immediately
+    cs.steeringTorque = 50.0
+    dh.update(cs, lateral_active=True, lane_change_prob=0.0)
+    self.assertEqual(dh.desire, log.Desire.turnLeft)
+
 
 if __name__ == "__main__":
   unittest.main()
